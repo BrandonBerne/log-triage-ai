@@ -1,0 +1,12 @@
+# .dockerignore
+
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+venv/
+.pytest_cache/
+*.db
+.DS_Store
+.git/
+.claude/

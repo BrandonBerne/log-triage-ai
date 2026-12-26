@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+    command: python api.py
+
+  # In a real scenario, you'd run a local LLM like Ollama here.
+  # For MVP, we assume the user provides LLM_BASE_URL pointing to an existing instance.
+  # ollama:
+  #   image: ollama/ollama
+  #   ports:
+  #     - "11434:11434"
