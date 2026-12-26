@@ -9,9 +9,7 @@ from parser import LogParser
 from llm_client import LLMClient
 from reporter import Reporter
 from db import Database
-from dotenv import load_dotenv
 
-load_dotenv()
 
 def main():
     parser = argparse.ArgumentParser(description="Log Triage CLI")
