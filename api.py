@@ -9,9 +9,7 @@ from parser import LogParser
 from llm_client import LLMClient
 from reporter import Reporter
 from db import Database
-from dotenv import load_dotenv
 
-load_dotenv()
 
 app = FastAPI(title="Log Triage API")
 db_path = os.getenv("DATABASE_URL", "sqlite:///./triage_history.db")
@@ -30,8 +28,6 @@ async def health():
 
 @app.post("/triage")
 async def triage_logs(request: TriageRequest):
-    """
-s
     # 1. Scrub PII
     scrubbed_lines = [scrubber.scrub(line) for line in request.logs.splitlines()]
 
@@ -59,7 +55,7 @@ s
             "signature": signature,
             "level": level,
             "component": component,
-t            "count": count,
+             "count": count,
             "analysis": analysis
         })
 

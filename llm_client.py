@@ -1,8 +1,6 @@
 import httpx
 import os
-from dotenv import load_dotenv
 
-load_dotenv()
 
 class LLMClient:
     def __init__(self, base_url=None, model=None):

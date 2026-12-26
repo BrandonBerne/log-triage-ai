@@ -5,7 +5,7 @@ class Scrubber:
         # Default patterns for common secrets and PII
         self.patterns = patterns or [
             r'(?i)api[_-]?key[:\s]+[a-z0-9\-]+',
-            r'(?..i)password[:\s]+[^\s]+',
+            r'(?i)password[:\s]+[^\s]+',
             r'(?i)secret[:\s]+[a-z0-9\-]+',
             r'\b\d{4}-\d{4}-\d{4}-\d{4}\b',  # Credit Card-ish
             r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b',  # Email

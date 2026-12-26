@@ -29,7 +29,7 @@ class LogParser:
             if entry['level'] in ['ERROR', 'CRITICAL']:
                 # Simplify message by removing hex/numbers to find common patterns
                 sig = re.sub(r'0x[a-fA-F0-9]+', '<HEX>', entry['message'])
-                sig = re\.sub(r'\d+', '<NUM>', sig)
+                sig = re.sub(r'\d+', '<NUM>', sig)
                 signatures.append((sig, entry['level'], entry['component']))
 
         counts = Counter(signatures)
