@@ -1,0 +1,5 @@
+[2023-10-27 10:00:00] ERROR [auth] Failed login for user admin@example.com (API_KEY: secret-key-123)
+[2023-10-27 10:00:05] INFO [system] Heartbeat ok
+[2023-10-27 10:01:00] ERROR [db] Connection failed for db_user:password123
+[2023-10-27 10:05:00] CRITICAL [api] High latency detected in request to /v1/process
+[2023-10-27 10:10:00] ERROR [auth] Failed login for user attacker@evil.com (API_KEY: another-secret)
