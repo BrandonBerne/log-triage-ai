@@ -71,3 +71,14 @@ Run unit tests using `pytest`:
 ```bash
 pytest
 ```
+
+## Sample Dry-Run Output
+
+    python3 cli.py --file samples/sample_k8s.log --dry-run
+
+Output:
+
+    Found 3 unique error signatures.
+    [ERROR] auth: Failed login for user [REDACTED] ([REDACTED]) (occurs 2 times)
+    [ERROR] db: Connection failed for [REDACTED] (occurs 1 times)
+    [CRITICAL] api: High latency detected in request to /v<NUM>/process (occurs 1 times)
