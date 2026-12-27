@@ -9,7 +9,7 @@ class LLMClient:
 
     async def get_analysis(self, prompt: str) -> str:
         """Sends a prompt to the LLM and returns the response."""
-        url = f"{self.base(self.base_url)}/chat/completions"
+        url = f"{self._base(self.base_url)}/chat/completions"
         payload = {
             "model": self.model,
             "messages": [
