@@ -17,11 +17,6 @@ from reporter import Reporter
 from db import Database
 from llm_client import LLMClient
 
-# Monkey-patch the LLMClient to fix the base() method bug (calls self.base but method is _base)
-def _base_fixed(self, url):
-    return url
-LLMClient.base = _base_fixed
-
 
 # ============================================================================
 # SCRUBBER EDGE CASES
