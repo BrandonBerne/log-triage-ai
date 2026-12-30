@@ -653,7 +653,7 @@ class TestLLMClientEdgeCases:
         client = LLMClient()
         result = await client.get_analysis("Test prompt")
         assert "Error communicating with LLM" in result
-        assert "Network error" in result
+        assert "ConnectionError" in result
 
     @pytest.mark.asyncio
     @patch('llm_client.httpx.AsyncClient')
