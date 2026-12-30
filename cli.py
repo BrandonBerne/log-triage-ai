@@ -4,7 +4,7 @@ import os
 import asyncio
 from datetime import datetime
 
-from scrubber import Scrubber
+from scrubber import Scrubber, generate_key
 from parser import LogParser
 from llm_client import LLMClient
 from reporter import Reporter
@@ -18,13 +18,18 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Do not save to DB or call LLM")
     parser.add_argument("--output", type=str, help="Output report to a file instead of stdout")
     parser.add_argument("--source", type=str, default="cli", help="Source name for the log")
+    parser.add_argument("--mode", choices=("mask", "pseudo"), default="mask", help="Redaction mode: mask or pseudo")
+    parser.add_argument("--keep-private-ips", action="store_true", help="Leave RFC 1918 private IPs unredacted")
+    parser.add_argument("--key-env", default="LOG_TRIAGE_KEY", help="Env var holding a 64-hex-char HMAC key")
+    parser.add_argument("--show-scrub-report", action="store_true", help="Print per-rule redaction counts to stderr")
 
     args = parser.parse_args()
 
     # Load configuration
     db_path = os.getenv("DATABASE_URL", "sqlite:///./triage_history.db")
     db = Database(db_path)
-    scrubber = Scrubber()
+    hmac_key = (os.getenv(args.key_env) or generate_key()) if args.mode == "pseudo" else None
+    scrubber = Scrubber(key=hmac_key, mode=args.mode, keep_private_ips=args.keep_private_ips)
     log_parser = LogParser()
     llm_client = LLMClient()
 
@@ -43,8 +48,12 @@ def main():
         print("No logs to process.")
         return
 
-    # 1. Scrub PII
-    scrubbed_lines = [scrubber.scrub(line) for line in lines]
+    # 1. Scrub PII (full text so multiline PEM blocks are caught)
+    scrubbed_text, scrub_report = scrubber.scrub_with_report("".join(lines))
+    scrubbed_lines = scrubbed_text.splitlines(keepends=True)
+
+    if args.show_scrub_report:
+        print(f"[scrub] total={scrub_report['total']} counts={scrub_report['counts']}", file=sys.stderr)
 
     # 2. Parse and Group Errors
     counts = log_parser.group_errors(scrubbed_lines)
@@ -62,7 +71,7 @@ def main():
             continue
 
         # 3. Get Analysis from LLM
-        context_snippet = f"Log entry that triggered this: {lines[0]}" # Simplification for MVP
+        context_snippet = f"Log entry that triggered this: {scrubbed_lines[0]}" # Simplification for MVP
         print(f"Requesting analysis for: {signature}...")
         analysis = asyncio.run(llm_client.get_analysis(f"Analyze this log error: {signature}\nContext: {context_snippet}"))
 
