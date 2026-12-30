@@ -38,6 +38,10 @@ _RFC1918 = (
 
 def _is_private_ip(value: str) -> bool:
     candidate = value.strip()
+    if candidate.lower().endswith(".in-addr.arpa"):
+        octets = candidate.lower().replace(".in-addr.arpa", "").split(".")
+        if len(octets) == 4 and all(o.isdigit() for o in octets):
+            candidate = ".".join(reversed(octets))
     if candidate.startswith("::ffff:"):
         candidate = candidate[7:]
     if ":" in candidate and candidate.count(":") == 1:
@@ -48,7 +52,7 @@ def _is_private_ip(value: str) -> bool:
             return True
         if isinstance(ip_obj, ipaddress.IPv4Address):
             return any(ip_obj in net for net in _RFC1918)
-        return ip_obj.is_private
+        return ip_obj in ipaddress.ip_network("fc00::/7") or ip_obj.is_link_local
     except ValueError:
         return False
 
@@ -122,16 +126,28 @@ class Scrubber:
         else:
             self.rules = [
                 Rule("secrets", "SECRET", [
+                    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+                    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+                    r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
                     r"(?i)bearer\s+[a-z0-9._\-]{8,}",
                     r"(?i)api[_-]?key[:=\s]+[a-z0-9\-_]+",
                     r"(?i)password[:=\s]+[^\s,;\"']+",
                     r"(?i)secret[:=\s]+[a-z0-9\-_]+",
                     r"(?i)(?:db_user|user(?:name)?|pass(?:word)?|pwd):[^\s@,;]+",
                 ]),
+                Rule("session_cookies", "COOKIE", [
+                    r"(?i)\b(?:set-cookie|cookie):\s*[^\r\n]+",
+                    r"(?i)\b(?:JSESSIONID|PHPSESSID|connect\.sid)=[^\s;,]+",
+                ]),
                 Rule("payment_info", "CARD", [r"\b(?:\d{4}[-\s]?){3}\d{4}\b"], validator=_luhn_valid),
                 Rule("iban", "IBAN", [r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b"], validator=_iban_mod97_valid),
                 Rule("users", "EMAIL", [r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"]),
-                Rule("ips", "IP", [r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b"]),
+                Rule("ips", "IP", [
+                    r"\b(?:\d{1,3}\.){3}\d{1,3}\.in-addr\.arpa\b",
+                    r"(?i)::ffff:(?:\d{1,3}\.){3}\d{1,3}\b",
+                    r"\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b",
+                    r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b(?!\.in-addr\.arpa)",
+                ]),
                 Rule("paths", "PATH", [r"(?:/home/|C:\\Users\\)[A-Za-z0-9._-]+"]),
             ]
 
@@ -205,6 +221,17 @@ class Scrubber:
 
     def scrub_with_report(self, text: str) -> Tuple[str, Dict[str, Any]]:
         report: Dict[str, Any] = {"total": 0, "counts": {}}
+        pem_pat = re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+        )
+        def _pem_repl(m: re.Match) -> str:
+            val = m.group(0)
+            if val in self.never_redact:
+                return val
+            self._record(report, "secrets")
+            return self._token_for("secrets", "SECRET", val)
+        text = pem_pat.sub(_pem_repl, text)
+
         out_lines: List[str] = []
         for line in text.splitlines(keepends=True):
             stripped = line.strip()
