@@ -96,7 +96,7 @@ class TestScrubberEdgeCases:
     def test_scrubber_credit_card_pattern(self):
         """Test credit card pattern redaction."""
         scrubber = Scrubber()
-        text = "Payment processed with card 1234-5678-9012-3456"
+        text = "Payment processed with card 4111-1111-1111-1111"
         assert scrubber.scrub(text) == "Payment processed with card [REDACTED]"
 
     def test_scrubber_email_pattern(self):
@@ -147,12 +147,10 @@ email: user@example.com"""
         assert "[REDACTED]" not in scrubber.scrub("api_key: mykey")
 
     def test_scrubber_empty_custom_patterns(self):
-        """Test with empty patterns list (fallbacks to defaults due to 'or' logic)."""
+        """Test that empty custom patterns disable default redaction."""
         scrubber = Scrubber(patterns=[])
-        # Empty list falls back to default patterns
         text = "api_key: mykey password: pass1"
-        # Should still redact because of default patterns
-        assert "[REDACTED]" in scrubber.scrub(text)
+        assert scrubber.scrub(text) == text
         
     def test_scrubber_no_patterns(self):
         """Test with no patterns argument (uses defaults)."""

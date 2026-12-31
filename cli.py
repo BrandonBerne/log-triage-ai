@@ -1,29 +1,14 @@
 import argparse
-import asyncio
-import os
-from pathlib import Path
 import sys
+import os
+import asyncio
+from datetime import datetime
 
-from db import Database
-from llm_client import LLMClient
+from scrubber import Scrubber, generate_key
 from parser import LogParser
+from llm_client import LLMClient
 from reporter import Reporter
-from scrubber import Scrubber
-
-
-def _write_output(path_str: str, content: str, force: bool = False) -> None:
-    out_path = Path(path_str).expanduser().resolve()
-    if out_path.is_symlink() or (out_path.exists() and not force):
-        sys.exit(f"Refusing to overwrite existing file '{out_path}'. Pass --force to overwrite.")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(out_path), flags, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(content)
-
-
-def context_strip(text: str) -> str:
-    return text.strip()
+from db import Database
 
 
 def main():
@@ -32,22 +17,28 @@ def main():
     parser.add_argument("--file", type=str, help="Read logs from a file")
     parser.add_argument("--dry-run", action="store_true", help="Do not save to DB or call LLM")
     parser.add_argument("--output", type=str, help="Output report to a file instead of stdout")
-    parser.add_argument("--force", action="store_true", help="Allow overwriting --output file")
     parser.add_argument("--source", type=str, default="cli", help="Source name for the log")
+    parser.add_argument("--mode", choices=("mask", "pseudo"), default="mask", help="Redaction mode: mask or pseudo")
+    parser.add_argument("--keep-private-ips", action="store_true", help="Leave RFC 1918 private IPs unredacted")
+    parser.add_argument("--key-env", default="LOG_TRIAGE_KEY", help="Env var holding a 64-hex-char HMAC key")
+    parser.add_argument("--show-scrub-report", action="store_true", help="Print per-rule redaction counts to stderr")
 
     args = parser.parse_args()
 
+    # Load configuration
     db_path = os.getenv("DATABASE_URL", "sqlite:///./triage_history.db")
     db = Database(db_path)
-    scrubber = Scrubber()
+    hmac_key = (os.getenv(args.key_env) or generate_key()) if args.mode == "pseudo" else None
+    scrubber = Scrubber(key=hmac_key, mode=args.mode, keep_private_ips=args.keep_private_ips)
     log_parser = LogParser()
     llm_client = LLMClient()
 
+    # Read input
     lines = []
     if args.stdin:
         lines = sys.stdin.readlines()
     elif args.file:
-        with open(args.file, "r", encoding="utf-8", errors="replace") as f:
+        with open(args.file, 'r') as f:
             lines = f.readlines()
     else:
         print("Error: No input source provided (--stdin or --file)")
@@ -57,7 +48,14 @@ def main():
         print("No logs to process.")
         return
 
-    scrubbed_lines = [scrubber.scrub(line) for line in lines]
+    # 1. Scrub PII (full text so multiline PEM blocks are caught)
+    scrubbed_text, scrub_report = scrubber.scrub_with_report("".join(lines))
+    scrubbed_lines = scrubbed_text.splitlines(keepends=True)
+
+    if args.show_scrub_report:
+        print(f"[scrub] total={scrub_report['total']} counts={scrub_report['counts']}", file=sys.stderr)
+
+    # 2. Parse and Group Errors
     counts = log_parser.group_errors(scrubbed_lines)
 
     if not counts:
@@ -72,25 +70,28 @@ def main():
         if args.dry_run:
             continue
 
-        context_snippet = scrubber.scrub(f"Log entry that triggered this: {scrubbed_lines[0]}")
+        # 3. Get Analysis from LLM
+        context_snippet = f"Log entry that triggered this: {scrubbed_lines[0]}" # Simplification for MVP
         print(f"Requesting analysis for: {signature}...")
-        analysis = asyncio.run(
-            llm_client.get_analysis(
-                f"Analyze this log error: {signature}\nContext: {context_snippet}"
-            )
-        )
+        analysis = asyncio.run(llm_client.get_analysis(f"Analyze this log error: {signature}\nContext: {context_snippet}"))
 
+        # 4. Generate Report
         reporter = Reporter(signature, context_snippet)
         report_md = reporter.generate_markdown(analysis)
 
+        # 5. Save to DB
         db.save_triage(signature, context_strip(context_snippet), analysis, args.source)
 
+        # 6. Output
         if args.output:
-            _write_output(args.output, report_md, force=args.force)
+            with open(args.output, 'w') as f:
+                f.write(report_md)
         else:
             print("\n--- Report ---")
             print(report_md)
 
+def context_strip(text):
+    return text.strip()
 
 if __name__ == "__main__":
     main()
